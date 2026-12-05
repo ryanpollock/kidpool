@@ -10,6 +10,16 @@ import test from "node:test";
 const prototypeUrl = new URL("../src/Prototype.tsx", import.meta.url);
 const cssUrl = new URL("../src/prototype.css", import.meta.url);
 
+test("service worker registration leaves the current page in place", async () => {
+  const source = await readFile(prototypeUrl, "utf8");
+
+  assert.match(source, /navigator\.serviceWorker\.register\("\/sw\.js"\)/);
+  assert.doesNotMatch(source, /addEventListener\(["']controllerchange["']/);
+  const registrationEffect = source.match(/\/\/ Register for push and network-first navigation\.[\s\S]*?\}, \[\]\);/)?.[0];
+  assert.ok(registrationEffect);
+  assert.doesNotMatch(registrationEffect, /\.update\(\)|location\.reload\(/);
+});
+
 test("Exchange 7 defines an AppErrorBoundary class component wrapping the app", async () => {
   const source = await readFile(prototypeUrl, "utf8");
 

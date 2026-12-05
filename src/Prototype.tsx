@@ -136,11 +136,8 @@ function syncAppIconBadge(unreadTotal: number): void {
 }
 
 // Chat deep link: push notifications carry `/#thread=<id>` (the sw.js
-// notificationclick handler navigates there). A service worker taking
-// control for the first time (skipWaiting + clients.claim) fires a
-// controllerchange RELOAD right after load — after the hash is read but
-// before identity is ready — so the captured thread id must survive that
-// reload. sessionStorage holds it across the reload within the app window.
+// notificationclick handler navigates there). Keep the captured thread id
+// across user-initiated reloads while identity is still loading.
 const CHAT_DEEP_LINK_KEY = "chat_deep_link_thread";
 
 function consumeChatDeepLink(): string | null {
@@ -6356,28 +6353,20 @@ export default function Prototype() {
   const [overlapWorking, setOverlapWorking] = useState(false);
   const [overlapError, setOverlapError] = useState<string | null>(null);
 
-  // Register service worker for PWA push notifications + cache-busting.
-  // On a new SW taking over (skipWaiting + clients.claim), reload once
-  // so the page loads through the new SW's network-first fetch handler.
+  // Register for push and network-first navigation. The browser handles
+  // update checks, and the worker can take control of this page in place.
+  // Reloading on controllerchange can restart startup repeatedly on iOS.
   useEffect(() => {
     if (!("serviceWorker" in navigator)) return;
-    const reloadOnControl = () => {
-      if (navigator.serviceWorker.controller) window.location.reload();
-    };
-    navigator.serviceWorker.addEventListener("controllerchange", reloadOnControl);
-    void navigator.serviceWorker.register("/sw.js").then(
-      (reg) => void reg.update(),
-      (err) => console.error("[carpool] Service worker registration failed:", err),
-    );
-    return () => navigator.serviceWorker.removeEventListener("controllerchange", reloadOnControl);
+    void navigator.serviceWorker.register("/sw.js").catch((err) => {
+      console.error("[carpool] Service worker registration failed:", err);
+    });
   }, []);
 
 // Chat deep link: push notifications carry `/#thread=<id>` (the sw.js
 // notificationclick handler navigates to the notification's URL). Parse
-// once on mount and open the thread when identity is ready. The captured
-// id is stashed in sessionStorage first because the service worker's
-// first-install controllerchange reloads the page before identity is
-// ready — the stash survives it (see consumeChatDeepLink).
+// once on mount and open the thread when identity is ready. sessionStorage
+// preserves the pending link across a refresh (see consumeChatDeepLink).
 useEffect(() => {
   const threadParam = consumeChatDeepLink();
   if (threadParam) {
@@ -6389,8 +6378,8 @@ useEffect(() => {
   if (!chatThreadFromLink || !identity?.membership) return;
   setChatThreadFromLink(null);
   try { sessionStorage.removeItem(CHAT_DEEP_LINK_KEY); } catch { /* storage unavailable */ }
-  // Consume the hash AFTER the open so a service-worker reload before
-  // this point keeps the deep link; the query string is preserved because
+  // Consume the hash when opening the thread so an earlier refresh keeps
+  // the deep link. The query string is preserved because
   // the ?testAuth bypass (and OAuth returns) read it.
   window.history.replaceState({}, document.title, window.location.pathname + window.location.search);
   setActiveTab("chat");
