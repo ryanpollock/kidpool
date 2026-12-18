@@ -2997,6 +2997,8 @@ ${cta}
       ]);
 
       for (const week of upcomingWeeks) {
+        const trips = await supaFetch("trips", "id", { week_id: `eq.${week.id}`, limit: "1" });
+        if (!Array.isArray(trips) || trips.length === 0) continue;
         const checkins = await supaFetch("weekly_checkins", "household_id", { week_id: `eq.${week.id}`, status: "eq.submitted" });
         const submittedHouseholds = new Set(checkins.map((c: any) => c.household_id));
         const allMemberships = await supaFetch("memberships", "profile_id,household_id", { group_id: `eq.${week.group_id}`, status: "eq.active" });
@@ -3026,6 +3028,8 @@ ${cta}
       ]);
 
       for (const week of upcomingWeeks) {
+        const trips = await supaFetch("trips", "id", { week_id: `eq.${week.id}`, limit: "1" });
+        if (!Array.isArray(trips) || trips.length === 0) continue;
         const versions = await supaFetch("schedule_versions", "id", { week_id: `eq.${week.id}`, group_id: `eq.${week.group_id}`, status: "in.(draft,published)" });
         for (const version of versions) {
           const assignments = await supaFetch("driver_assignments", "driver_profile_id,trip_id,status", { schedule_version_id: `eq.${version.id}`, status: `eq.tentative` });

@@ -977,9 +977,9 @@ export class CarpoolRepository {
       });
     }
 
-    unwrapRequired(
-      await this.client.from("trips").insert(tripInserts).select("*"),
-    );
+    if (tripInserts.length > 0) {
+      unwrapRequired(await this.client.from("trips").insert(tripInserts).select("*"));
+    }
 
     const trips = await this.listTripsForWeek(week.id);
     await this.recordAudit(
@@ -2451,17 +2451,11 @@ async getLatestScheduleVersion(
     );
 
     for (const week of futureRows) {
-      const published = await this.publishedVersionExists(week.id, groupId);
-      if (!published) {
-        const trips = await this.listTripsForWeek(week.id);
-        // Skip 0-trip weeks (Thanksgiving, Winter Break, Spring Break).
-        // Families can't submit a check-in for a week with no trips, and
-        // the submit button is disabled with "Select ride needs first."
-        // Jumping to the next week with trips prevents families from
-        // getting stuck on a break week they can't advance past.
-        if (trips.length > 0) {
-          return { week, trips };
-        }
+      const trips = await this.listTripsForWeek(week.id);
+      // A school break is still the next calendar week. Show it even if a
+      // legacy schedule exists, and let parents navigate ahead deliberately.
+      if (trips.length === 0 || !(await this.publishedVersionExists(week.id, groupId))) {
+        return { week, trips };
       }
     }
 
