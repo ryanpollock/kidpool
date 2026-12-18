@@ -6371,7 +6371,7 @@ export default function Prototype() {
   const [authWorking, setAuthWorking] = useState(false);
   const [authError, setAuthError] = useState<string | null>(() => oauthErrorFromLocation());
   const [activeTab, setActiveTab] = useState<AppTab>("home");
-  const todayDate = todayInTimezone();
+  const [todayDate, setTodayDate] = useState(() => todayInTimezone());
   const [reviewOpen, setReviewOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
   const [directoryOpen, setDirectoryOpen] = useState(false);
@@ -6718,8 +6718,22 @@ setChatThreadId(chatThreadFromLink);
   }, [identity?.group, weekData, repository]);
 
   useEffect(() => {
+    // Installed apps may stay mounted for the entire break. Refresh on a
+    // Pacific date change, including when the app resumes from the background.
+    const refreshDate = () => setTodayDate(todayInTimezone());
+    const dateTimer = window.setInterval(refreshDate, 60_000);
+    window.addEventListener("focus", refreshDate);
+    document.addEventListener("visibilitychange", refreshDate);
+    return () => {
+      window.clearInterval(dateTimer);
+      window.removeEventListener("focus", refreshDate);
+      document.removeEventListener("visibilitychange", refreshDate);
+    };
+  }, []);
+
+  useEffect(() => {
     if (identity?.membership) void loadWeek();
-  }, [identity?.membership, loadWeek]);
+  }, [identity?.membership, loadWeek, todayDate]);
 
   useEffect(() => {
     void loadPlanViewWeek();
@@ -7178,7 +7192,7 @@ const roster = await repository.getGroupRoster(identity.group.id);
     } finally {
       setAssignmentsLoading(false);
     }
-  }, [identity?.group, identity?.profile, homeSchedule, repository]);
+  }, [identity?.group, identity?.profile, homeSchedule, repository, todayDate]);
 
   const updateAssignmentStatus = useCallback((assignmentId: string, status: AssignmentStatus) => {
     setMyAssignments((prev) => prev.map((a) =>
@@ -7225,7 +7239,13 @@ const roster = await repository.getGroupRoster(identity.group.id);
 
   useEffect(() => {
     if (homeSchedule) void loadMyAssignments();
-    else setAssignmentsLoading(false);
+    else {
+      setMyAssignments([]);
+      setDeclinedAlerts([]);
+      setUncoveredAlerts([]);
+      setPendingIncomingReassignments([]);
+      setAssignmentsLoading(false);
+    }
   }, [homeSchedule, loadMyAssignments]);
 
   const confirmAll = useCallback(async () => {
@@ -7541,6 +7561,7 @@ const navItems = useMemo(() => {
   }, [identity?.membership?.role]);
 
   const navigate = (tab: AppTab) => {
+    setTodayDate(todayInTimezone());
     setReviewOpen(false);
     setAccountOpen(false);
     setDirectoryOpen(false);
