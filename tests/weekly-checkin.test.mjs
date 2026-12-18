@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
+import { readFileSync } from "node:fs";
 import test from "node:test";
+import { registerHooks } from "node:module";
+import ts from "typescript";
 
 const prototypeUrl = new URL("../src/Prototype.tsx", import.meta.url);
 const repositoryUrl = new URL(
@@ -94,4 +97,51 @@ test("Exchange 4 creates weeks with default meeting and departure times", async 
   assert.match(source, /direction: "morning"/);
   assert.match(source, /direction: "afternoon"/);
   assert.match(source, /offset < 5/);
+});
+
+test("Next Week advances one calendar week at a time through a two-week closure", async (t) => {
+  // The browser resolves extensionless TypeScript imports through Vite.
+  // Resolve the repository's one runtime import for this Node unit test.
+  const hook = registerHooks({
+    resolve(specifier, context, nextResolve) {
+      if (specifier === "../school-calendar" && context.parentURL === repositoryUrl.href) {
+        return nextResolve(new URL("../school-calendar.ts", context.parentURL).href, context);
+      }
+      return nextResolve(specifier, context);
+    },
+    load(url, context, nextLoad) {
+      if (url === repositoryUrl.href) {
+        const source = ts.transpileModule(readFileSync(repositoryUrl, "utf8"), {
+          compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext },
+        }).outputText;
+        return { format: "module", source, shortCircuit: true };
+      }
+      return nextLoad(url, context);
+    },
+  });
+  const { CarpoolRepository } = await import(repositoryUrl.href).finally(() => hook.deregister());
+  const weeks = ["2026-12-21", "2026-12-28", "2027-01-04", "2027-01-11"].map((starts_on) => ({
+    id: starts_on,
+    starts_on,
+  }));
+  let cutoff;
+  const query = {
+    select() { return this; },
+    eq() { return this; },
+    gt(_column, value) { cutoff = value; return this; },
+    order() { return Promise.resolve({ data: weeks.filter((week) => week.starts_on > cutoff), error: null }); },
+  };
+  const repository = new CarpoolRepository({ from: () => query });
+  repository.listTripsForWeek = async (id) => id.startsWith("2026") ? [] : [{ id: `${id}-trip` }];
+  const published = new Set(["2026-12-21"]); // a legacy, mistakenly published empty week
+  repository.publishedVersionExists = async (id) => published.has(id);
+
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-18T18:00:00Z") });
+  assert.equal((await repository.getNextPlanWeek("group")).week.starts_on, "2026-12-21");
+  t.mock.timers.setTime(Date.parse("2026-12-21T18:00:00Z"));
+  assert.equal((await repository.getNextPlanWeek("group")).week.starts_on, "2026-12-28");
+  t.mock.timers.setTime(Date.parse("2026-12-28T18:00:00Z"));
+  assert.equal((await repository.getNextPlanWeek("group")).week.starts_on, "2027-01-04");
+  published.add("2027-01-04");
+  assert.equal((await repository.getNextPlanWeek("group")).week.starts_on, "2027-01-11");
 });

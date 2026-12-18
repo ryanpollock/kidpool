@@ -1806,6 +1806,7 @@ function HomeScreen({
   volunteerError,
   avatarUrl,
   weekStartsOn,
+  weekHasNoTrips,
   confirmationDeadline,
   checkinDeadline,
   declinedAlerts,
@@ -1867,6 +1868,7 @@ function HomeScreen({
   volunteerError: string | null;
   avatarUrl: string | null;
   weekStartsOn: string | null;
+  weekHasNoTrips: boolean;
   confirmationDeadline: string | null;
   checkinDeadline: string | null;
   declinedAlerts: DeclinedDriveAlert[];
@@ -2014,6 +2016,13 @@ function HomeScreen({
           <h1>We couldn't load the schedule</h1>
           <div className="auth-error" role="alert">{homeScheduleError}</div>
           <button className="primary-button" data-testid="retry-load-assignments" onClick={onRetryAssignments}>Try again</button>
+        </section>
+      ) : weekHasNoTrips && noAssignments && !hasReacceptable ? (
+        <section className="confirmation-hero confirmation-hero--done" data-testid="home-no-trips">
+          <span className="eyebrow">{weekEyebrow}</span>
+          <h1>No carpool trips</h1>
+          <p className="hero-support">No check-in is needed for this week.</p>
+          <button className="secondary-button" onClick={onCheckIn}>View Next Week</button>
         </section>
       ) : isSaturday ? (
         <section className="confirmation-hero confirmation-hero--done">
@@ -2830,6 +2839,21 @@ function PlanScreen({
   const hasNext = currentIdx > 0;
   const showNav = allWeeks.length > 1;
   const showReset = selectedWeekId !== null;
+  const weekNavigation = showNav ? (
+    <div className="week-nav" data-testid="plan-week-nav">
+      <button className="week-nav-btn" disabled={!hasPrev} onClick={() => { if (hasPrev) onSelectWeek(allWeeks[currentIdx + 1].id); }}>
+        <ChevronLeftIcon /> Earlier
+      </button>
+      {showReset ? (
+        <button className="week-nav-btn week-nav-btn--reset" data-testid="plan-week-reset" onClick={() => onSelectWeek(null)}>
+          Current
+        </button>
+      ) : null}
+      <button className="week-nav-btn" disabled={!hasNext} onClick={() => { if (hasNext) onSelectWeek(allWeeks[currentIdx - 1].id); }}>
+        Later <ChevronRightIcon />
+      </button>
+    </div>
+  ) : null;
 
   // Realtime: subscribe to checkin changes so co-parents see each other's edits
   useEffect(() => {
@@ -2905,6 +2929,24 @@ function PlanScreen({
           ) : (
             <p className="helper-copy">An admin needs to create the week first. Check back soon.</p>
           )}
+        </div>
+      </div>
+    );
+  }
+
+  if (week.trips.length === 0) {
+    return (
+      <div className="screen-content plan-screen" data-testid="plan-screen">
+        <AppHeader avatarUrl={avatarUrl} onAccount={onAccount} />
+        <header className="page-title">
+          <span className="eyebrow">Next Week</span>
+          <h1>{planHeading}</h1>
+          <p>{weekLabel(week.week.starts_on)}</p>
+        </header>
+        {weekNavigation}
+        <div className="empty-state" data-testid="plan-no-trips">
+          <p><strong>No carpool trips this week</strong></p>
+          <p className="helper-copy">No check-in is needed. Use Later to view a future week.</p>
         </div>
       </div>
     );
@@ -3068,21 +3110,7 @@ function PlanScreen({
         <p>{weekLabel(week.week.starts_on)}</p>
       </header>
 
-      {showNav ? (
-        <div className="week-nav" data-testid="plan-week-nav">
-          <button className="week-nav-btn" disabled={!hasPrev} onClick={() => { if (hasPrev) onSelectWeek(allWeeks[currentIdx + 1].id); }}>
-            <ChevronLeftIcon /> Earlier
-          </button>
-          {showReset ? (
-            <button className="week-nav-btn week-nav-btn--reset" data-testid="plan-week-reset" onClick={() => onSelectWeek(null)}>
-              Current
-            </button>
-          ) : null}
-          <button className="week-nav-btn" disabled={!hasNext} onClick={() => { if (hasNext) onSelectWeek(allWeeks[currentIdx - 1].id); }}>
-            Later <ChevronRightIcon />
-          </button>
-        </div>
-      ) : null}
+      {weekNavigation}
 
       {coParentUpdate ? (
         <div className="coparent-toast" data-testid="coparent-update">{coParentUpdate}</div>
@@ -3416,6 +3444,22 @@ function WeekScreen({
           ) : (
             <p className="helper-copy">An admin needs to create the week first. Check back soon.</p>
           )}
+        </div>
+      </div>
+    );
+  }
+
+  if (week.trips.length === 0) {
+    return (
+      <div className="screen-content week-screen" data-testid="week-screen">
+        <AppHeader avatarUrl={avatarUrl} onAccount={onAccount} />
+        <header className="page-title">
+          <span className="eyebrow">This Week</span>
+          <h1>{weekHeading}</h1>
+        </header>
+        <div className="empty-state" data-testid="week-no-trips">
+          <p><strong>No carpool trips this week</strong></p>
+          <p className="helper-copy">There is no roster to publish for this week.</p>
         </div>
       </div>
     );
@@ -3856,9 +3900,22 @@ function CoordinatorScreen({
     );
   }
 
-  const startDate = formatTripDate(week.week.starts_on);
-  const lastTripDate = week.trips[week.trips.length - 1]?.service_date ?? week.week.starts_on;
-  const endDate = formatTripDate(lastTripDate);
+  if (week.trips.length === 0) {
+    return (
+      <div className="screen-content coordinator-screen" data-testid="coordinator-screen">
+        <AppHeader avatarUrl={avatarUrl} onAccount={onAccount} />
+        <header className="page-title">
+          <span className="eyebrow">Admin</span>
+          <h1>Weekly coverage</h1>
+          <p>{weekLabel(week.week.starts_on)}</p>
+        </header>
+        <div className="empty-state" data-testid="admin-no-trips">
+          <p><strong>No carpool trips this week</strong></p>
+          <p className="helper-copy">No household check-ins or schedule generation are needed.</p>
+        </div>
+      </div>
+    );
+  }
 
   const submittedCount = overview?.households.filter((h) => h.status === "submitted").length ?? 0;
   const draftCount = overview?.households.filter((h) => h.status === "draft").length ?? 0;
@@ -6593,6 +6650,13 @@ setChatThreadId(chatThreadFromLink);
 
   const loadCheckin = useCallback(async () => {
     if (!identity?.membership || !activePlanWeek) return;
+    if (activePlanWeek.trips.length === 0) {
+      setCheckin(null);
+      setCheckinDetails(null);
+      setCheckinError(null);
+      setCheckinLoading(false);
+      return;
+    }
     setCheckinLoading(true);
     setCheckinError(null);
     try {
@@ -7883,9 +7947,10 @@ const navItems = useMemo(() => {
       // the WeekScreen shows a "check in for next week" note; on Sunday it
       // shows the draft schedule with tentative/confirmed drivers.
       const isWeekend = new Date(todayDate + "T00:00:00").getDay() === 6 || new Date(todayDate + "T00:00:00").getDay() === 0;
-      const weekScreenWeek = isWeekend ? weekData : publishedWeek;
-      const weekScreenSchedule = isWeekend ? homeSchedule : publishedSchedule;
-      const weekScreenLoading = isWeekend ? weekLoading : publishedLoading;
+      const weekHasNoTrips = weekData !== null && weekData.trips.length === 0;
+      const weekScreenWeek = isWeekend || weekHasNoTrips ? weekData : publishedWeek;
+      const weekScreenSchedule = weekHasNoTrips ? null : isWeekend ? homeSchedule : publishedSchedule;
+      const weekScreenLoading = isWeekend || weekHasNoTrips ? weekLoading : publishedLoading;
       return (
         <WeekScreen
           week={weekScreenWeek}
@@ -8010,6 +8075,7 @@ onOpenDrive={(id) => { void loadDriveStatuses(); void loadPendingOutgoing(id); v
         volunteerError={volunteerError}
         avatarUrl={identity.profile.avatar_url}
         weekStartsOn={weekData?.week.starts_on ?? null}
+        weekHasNoTrips={weekData !== null && weekData.trips.length === 0}
         confirmationDeadline={weekData?.week.confirmation_deadline ?? null}
         checkinDeadline={weekData?.week.checkin_deadline ?? null}
         declinedAlerts={declinedAlerts}
