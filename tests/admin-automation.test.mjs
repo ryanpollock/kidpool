@@ -14,10 +14,25 @@ const cronMigrationUrl = new URL(
   "../supabase/migrations/202608070000_schedule_automation.sql",
   import.meta.url,
 );
+const holidayAutomationMigrationUrl = new URL(
+  "../supabase/migrations/202612180001_guard_holiday_week_automation.sql",
+  import.meta.url,
+);
 const publishInternalMigrationUrl = new URL(
   "../supabase/migrations/202608070001_publish_schedule_internal.sql",
   import.meta.url,
 );
+
+test("holiday automation targets only the immediate Monday and publishes only completed fresh drafts", async () => {
+  const sql = await readFile(holidayAutomationMigrationUrl, "utf8");
+  assert.match(sql, /where w\.starts_on = p_sunday \+ 1/);
+  assert.match(sql, /exists \(select 1 from public\.trips t where t\.week_id = w\.id\)/);
+  assert.equal((sql.match(/from public\.scheduled_carpool_weeks\(/g) ?? []).length, 3);
+  assert.match(sql, /where now\(\) >= coalesce\(w\.confirmation_deadline/);
+  assert.match(sql, /v_version\.status <> 'draft'/);
+  assert.match(sql, /v_version\.generated_at < v_week\.checkin_deadline/);
+  assert.match(sql, /a\.action = 'schedule_generated'/);
+});
 const manualAssignMigrationUrl = new URL(
   "../supabase/migrations/202608070002_manually_assign_driver.sql",
   import.meta.url,

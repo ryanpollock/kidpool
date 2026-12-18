@@ -85,4 +85,50 @@ test.describe.serial("Idle schedule refetch", () => {
 
     expect(idleRequests).toBeLessThanOrEqual(2);
   });
+
+  test("a mounted app advances through consecutive closed weeks on date rollover", async ({ page }) => {
+    test.skip(!env.isLocal || skip, "Requires isolated local Supabase");
+    cleanupIdleData();
+    const email = "idlerider@test.kidpool";
+    const userId = createTestUser(email);
+    expect(userId).toBeTruthy();
+    const setup = runSql(`
+      INSERT INTO public.profiles (id, email, full_name) VALUES ('${userId}', '${email}', 'Holiday Rider') ON CONFLICT DO NOTHING;
+      INSERT INTO public.households (id, group_id, name, created_by) VALUES ('${UID(570)}', '${GROUP_ID}', 'Holiday Household', '${userId}');
+      INSERT INTO public.memberships (group_id, household_id, profile_id, role, status) VALUES ('${GROUP_ID}', '${UID(570)}', '${userId}', 'member', 'active');
+      INSERT INTO public.weeks (id, group_id, starts_on, status) VALUES
+        ('${UID(580)}', '${GROUP_ID}', '2028-12-18', 'open'),
+        ('${UID(581)}', '${GROUP_ID}', '2028-12-25', 'open'),
+        ('${UID(582)}', '${GROUP_ID}', '2029-01-01', 'open');
+      INSERT INTO public.trips (id, group_id, week_id, service_date, direction, slot, meeting_time, departure_time, origin, destination)
+      VALUES ('${UID(583)}', '${GROUP_ID}', '${UID(582)}', '2029-01-01', 'morning', 'am', '08:40', '08:45', 'Midtown', 'Presidio');
+      INSERT INTO public.children (id, group_id, household_id, first_name, last_name, created_by)
+      SELECT '${UID(584)}', '${GROUP_ID}', '${UID(570)}', 'Holiday', 'Test', id FROM public.profiles WHERE email = '${email}';
+    `);
+    expect(setup.error).toBeUndefined();
+
+    await signInWithTestAuth(page, email);
+    await expect(page.getByTestId("home-screen")).toBeVisible();
+    await page.goto("/?testDate=2028-12-15");
+    await page.getByTestId("nav-plan").click();
+    await expect(page.getByText("Week of Dec 18 – Dec 22")).toBeVisible();
+    await expect(page.getByTestId("plan-no-trips")).toBeVisible();
+    await expect(page.getByTestId("submit-plan")).toHaveCount(0);
+
+    await page.evaluate(() => {
+      history.replaceState({}, "", "/?testDate=2028-12-18");
+      window.dispatchEvent(new Event("focus"));
+    });
+    await expect(page.getByText("Week of Dec 25 – Dec 29")).toBeVisible();
+    await expect(page.getByTestId("plan-no-trips")).toBeVisible();
+
+    await page.evaluate(() => {
+      history.replaceState({}, "", "/?testDate=2028-12-25");
+      window.dispatchEvent(new Event("focus"));
+    });
+    await expect(page.getByText("Week of Jan 1 – Jan 5")).toBeVisible();
+    await expect(page.getByTestId("submit-plan")).toBeVisible();
+    const holidayCheckins = runSql(`SELECT count(*)::int as count FROM public.weekly_checkins WHERE week_id IN ('${UID(580)}', '${UID(581)}')`);
+    expect(holidayCheckins.rows?.[0]?.count).toBe(0);
+  });
 });

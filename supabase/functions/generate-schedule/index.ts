@@ -125,13 +125,24 @@ Deno.serve(async (req: Request) => {
     // ── Load week (with deadlines for auto-publish decision) ──────
     const { data: weekRow, error: weekError } = await supabase
       .from("weeks")
-      .select("id, group_id, checkin_deadline, confirmation_deadline")
+      .select("id, group_id, starts_on, checkin_deadline, confirmation_deadline")
       .eq("id", weekId as string)
       .maybeSingle();
     if (weekError || !weekRow) {
       return jsonError("Week not found.", 404);
     }
     const groupId = weekRow.group_id;
+    if (isSystemCall) {
+      const today = new Intl.DateTimeFormat("en-CA", {
+        timeZone: "America/Los_Angeles", year: "numeric", month: "2-digit", day: "2-digit",
+      }).format(new Date());
+      const nextDay = new Date(`${today}T00:00:00Z`);
+      nextDay.setUTCDate(nextDay.getUTCDate() + 1);
+      if (weekRow.starts_on !== nextDay.toISOString().slice(0, 10) ||
+          (weekRow.checkin_deadline && new Date() < new Date(weekRow.checkin_deadline))) {
+        return jsonError("Automatic generation only runs after check-in for the upcoming Monday.", 409);
+      }
+    }
     const confirmationDeadline = weekRow.confirmation_deadline as string | null;
     const deadlinePassed = confirmationDeadline
       ? new Date() >= new Date(confirmationDeadline)
@@ -166,6 +177,7 @@ Deno.serve(async (req: Request) => {
     if (vehiclesRes.error) return jsonError("Failed to load vehicles.", 500);
     if (childrenRes.error) return jsonError("Failed to load children.", 500);
     if (membershipsRes.error) return jsonError("Failed to load memberships.", 500);
+    if (tripsRes.data.length === 0) return jsonError("No carpool trips are scheduled for this week.", 400);
 
     // Only count ride requests and driver availability from submitted check-ins.
     // Draft check-ins may contain auto-populated defaults that households haven't confirmed.
