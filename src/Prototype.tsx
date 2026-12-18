@@ -3550,7 +3550,7 @@ function WeekScreen({
             const dateInfo = formatTripDate(serviceDate);
             const noSchoolReason = getNoSchoolReason(serviceDate);
             const isToday = serviceDate === todayDate;
-            if (noSchoolReason) {
+            if (noSchoolReason && !week.trips.some((trip) => trip.service_date === serviceDate)) {
               return (
                 <article className={`week-day week-day--no-school${isToday ? " week-day--today" : ""}`} key={serviceDate} data-testid={`no-school-${serviceDate}`}>
                   {renderWeekDate(dateInfo, isToday)}
@@ -3662,7 +3662,7 @@ function WeekScreen({
           const dateInfo = formatTripDate(serviceDate);
           const noSchoolReason = getNoSchoolReason(serviceDate);
           const isToday = serviceDate === todayDate;
-          if (noSchoolReason) {
+          if (noSchoolReason && dateTrips.length === 0) {
             return (
               <article className={`week-day week-day--no-school${isToday ? " week-day--today" : ""}`} key={serviceDate} data-testid={`no-school-${serviceDate}`}>
                 {renderWeekDate(dateInfo, isToday)}
